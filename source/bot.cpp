@@ -7,10 +7,9 @@
 namespace bot {
 using namespace chess;
 
-const char* const NAMES[LEVELS] = {"Новичок", "Любитель", "Игрок", "Сильный", "Мастер"};
-const int RATING[LEVELS] = {500, 800, 1100, 1350, 1600};
-static const int DEPTH[LEVELS] = {1, 2, 3, 4, 6};
-static const int NOISE[LEVELS] = {220, 100, 40, 10, 0};
+const char* levelName(int e) {
+    return e < 600 ? "Новичок" : e < 1000 ? "Любитель" : e < 1500 ? "Игрок" : e < 2000 ? "Сильный" : e < 2300 ? "Эксперт" : "Мастер";
+}
 static const int VAL[7] = {0, 100, 320, 330, 500, 900, 0};
 static const int MATE = 100000;
 
@@ -87,28 +86,30 @@ static int search(const Position& p, int depth, int alpha, int beta, int ply) {
     return alpha;
 }
 
-Move think(const Position& p, int level, int maxMs) {
+Move think(const Position& p, int elo, int maxMs) {
     std::vector<Move> v;
     p.legalMoves(v);
+    // слабые уровни иногда делают случайный ход
+    if (elo < 900 && std::rand() % 1400 < 900 - elo) return v[std::rand() % v.size()];
     sortMoves(p, v);
+    const int maxDepth = elo < 500 ? 1 : elo < 900 ? 2 : elo < 1400 ? 3 : elo < 1900 ? 4 : elo < 2200 ? 6 : 10;
+    const int noise = std::max(0, (1900 - elo) / 7);
     deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(maxMs);
     stopped = false;
     Move best = v[0];
-    for (int d = 1; d <= DEPTH[level] && !stopped; d++) {
+    for (int d = 1; d <= maxDepth && !stopped; d++) {
         int bestScore = -2 * MATE, alpha = -2 * MATE;
         Move cur = v[0];
         for (auto& m : v) {
-            int s = -search(p.apply(m), d - 1, -2 * MATE, NOISE[level] ? 2 * MATE : -alpha, 1);
+            int s = -search(p.apply(m), d - 1, -2 * MATE, noise ? 2 * MATE : -alpha, 1);
             if (stopped) break;
-            if (NOISE[level]) s += std::rand() % (NOISE[level] + 1);
+            if (noise) s += std::rand() % (noise + 1);
             if (s > bestScore) { bestScore = s; cur = m; }
             alpha = std::max(alpha, s);
         }
-        if (!stopped) {
-            best = cur;
-            auto it = std::find(v.begin(), v.end(), best);
-            std::rotate(v.begin(), it, it + 1); // лучший ход смотрим первым
-        }
+        if (bestScore > -2 * MATE) best = cur; // учитываем и частично просчитанную глубину
+        auto it = std::find(v.begin(), v.end(), best);
+        std::rotate(v.begin(), it, it + 1);
     }
     return best;
 }
