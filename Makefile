@@ -8,7 +8,7 @@ endif
 TARGET      := chess
 APP_TITLE   := Chess
 APP_AUTHOR  := Player
-APP_VERSION := 1.3.0
+APP_VERSION := 1.4.0
 ICON        := icon.jpg
 ROMFS       := romfs
 

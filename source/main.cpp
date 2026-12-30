@@ -46,6 +46,15 @@ static const UiTheme THEMES[] = {
     {"Закат", {36, 24, 34, 255}, {52, 36, 50, 255}, {74, 52, 70, 255}, {250, 235, 235, 255}, {178, 148, 163, 255},
      {255, 140, 105, 255}, {250, 222, 200, 255}, {196, 120, 120, 255}, {255, 252, 248, 255}, {60, 25, 35, 255},
      {52, 28, 40, 255}, {240, 200, 190, 255}},
+    {"Древние камни", {30, 18, 38, 255}, {50, 32, 60, 255}, {72, 48, 84, 255}, {240, 230, 245, 255}, {175, 150, 190, 255},
+     {226, 110, 80, 255}, {206, 180, 205, 255}, {128, 86, 140, 255}, {255, 250, 252, 255}, {45, 20, 55, 255},
+     {40, 22, 48, 255}, {220, 195, 225, 255}},
+    {"Светящийся грот", {6, 14, 34, 255}, {14, 28, 56, 255}, {24, 46, 82, 255}, {220, 245, 255, 255}, {120, 165, 195, 255},
+     {70, 220, 230, 255}, {150, 205, 220, 255}, {40, 90, 140, 255}, {245, 254, 255, 255}, {8, 30, 55, 255},
+     {10, 22, 46, 255}, {150, 220, 235, 255}},
+    {"Снежный лес", {28, 40, 58, 255}, {44, 60, 82, 255}, {62, 82, 108, 255}, {245, 250, 255, 255}, {170, 190, 210, 255},
+     {235, 90, 90, 255}, {232, 240, 248, 255}, {122, 150, 182, 255}, {255, 255, 255, 255}, {30, 45, 70, 255},
+     {34, 48, 72, 255}, {210, 225, 240, 255}},
 };
 static const int NTHEMES = sizeof(THEMES) / sizeof(THEMES[0]);
 static int themeIdx = 0;
@@ -355,7 +364,7 @@ static int promoFrom = -1, promoTo = -1;
 static int cursorSq = 12;
 
 // ---------------------------------------------------------------- профиль, бот, уроки
-struct Profile { int rating = 200, best = 200, wins = 0, losses = 0, draws = 0, done = 0, level = 800; };
+struct Profile { int rating = 200, best = 200, wins = 0, losses = 0, draws = 0; long long done = 0; int level = 800; };
 static Profile prof;
 static std::string profilePath() {
     std::string p = settingsPath();
@@ -365,7 +374,7 @@ static void saveProfile() {
     saveSettings(); // создаёт папку
     FILE* f = fopen(profilePath().c_str(), "w");
     if (!f) return;
-    fprintf(f, "%d %d %d %d %d %d %d 2\n", prof.rating, prof.best, prof.wins, prof.losses, prof.draws, prof.done, prof.level);
+    fprintf(f, "%d %d %d %d %d %lld %d 2\n", prof.rating, prof.best, prof.wins, prof.losses, prof.draws, prof.done, prof.level);
     fclose(f);
 }
 static void loadProfile() {
@@ -373,7 +382,7 @@ static void loadProfile() {
     if (!f) return;
     Profile p;
     int ver = 0;
-    if (fscanf(f, "%d %d %d %d %d %d %d", &p.rating, &p.best, &p.wins, &p.losses, &p.draws, &p.done, &p.level) == 7 &&
+    if (fscanf(f, "%d %d %d %d %d %lld %d", &p.rating, &p.best, &p.wins, &p.losses, &p.draws, &p.done, &p.level) == 7 &&
         p.level >= 0) {
         if (fscanf(f, "%d", &ver) != 1) p.rating = p.best = 200; // старый профиль: рейтинг с 200
         prof = p;
@@ -389,8 +398,10 @@ static std::string note; // сообщение после партии или о
 static Uint32 botAt = 0;
 
 static int lessonIdx = 0, lessonStep = 0, learnCat = -1;
-static const char* const CATS[3] = {"Дебюты", "Гамбиты", "Тактика"};
-static int catOf(int i) { return LESSONS[i].puzzle ? 2 : ((i >= 4 && i < 13) || (i >= 17 && i < 21) ? 1 : 0); }
+static const char* const CATS[4] = {"Дебюты", "Гамбиты", "Тактика", "Маты и концовки"};
+static int catOf(int i) {
+    if (i >= 25) return i >= 39 ? 3 : i >= 35 ? 2 : i >= 31 ? 1 : 0;
+    return LESSONS[i].puzzle ? 2 : ((i >= 4 && i < 13) || (i >= 17 && i < 21) ? 1 : 0); }
 static Uint32 animAt = 0, overAt = 0, dlgAt = 0, fadeAt = 0;
 static size_t seenMoves = 0;
 static bool pendingResult = false, dragging = false;
@@ -516,7 +527,7 @@ static void rebuild() {
             break;
         case UiScreen::Themes:
             for (int i = 0; i < NTHEMES; i++) {
-                addBtn(200, 150 + i * 80, 430, 68, THEMES[i].name, B_THEME0 + i);
+                addBtn(200, 140 + i * 62, 430, 54, THEMES[i].name, B_THEME0 + i);
                 btns.back().selected = (i == themeIdx);
             }
             for (int i = 0; i < 4; i++) {
@@ -524,7 +535,7 @@ static void rebuild() {
                 btns.back().selected = (i == pieceSet);
             }
             addBtn(650, 470, 430, 68, std::string("Музыка в меню: ") + (musicOn ? "вкл" : "выкл"), B_MUSIC);
-            addBtn(360, 590, 560, 60, "Назад", B_THEME_BACK);
+            addBtn(360, 648, 560, 54, "Назад", B_THEME_BACK);
             focus = themeIdx;
             break;
         case UiScreen::BotSetup: {
@@ -539,15 +550,15 @@ static void rebuild() {
         }
         case UiScreen::Learn:
             if (learnCat < 0) {
-                const char* subs[3] = {"начала партий", "жертва ради атаки", "задачи"};
-                for (int c = 0; c < 3; c++) addBtn(360, 170 + c * 120, 560, 100, CATS[c], B_CAT0 + c, true, subs[c]);
+                const char* subs[4] = {"начала партий", "жертва ради атаки", "удары и ловушки", "как довести до победы"};
+                for (int c = 0; c < 4; c++) addBtn(360, 150 + c * 108, 560, 94, CATS[c], B_CAT0 + c, true, subs[c]);
                 addBtn(360, 570, 560, 60, "Назад", B_BACK_MAIN);
             } else {
                 int n = 0;
                 for (int i = 0; i < NLESSONS; i++)
                     if (catOf(i) == learnCat)
                         {
-                        addBtn(n < 7 ? 80 : 660, 140 + 68 * (n % 7), 540, 58, std::string(prof.done & (1 << i) ? "✓ " : "") + LESSONS[i].name, B_LESSON0 + i);
+                        addBtn(n < 7 ? 80 : 660, 140 + 68 * (n % 7), 540, 58, std::string(prof.done & (1LL << i) ? "✓ " : "") + LESSONS[i].name, B_LESSON0 + i);
                         n++;
                     }
                 addBtn(360, 630, 560, 60, "Назад", B_CATBACK);
@@ -670,7 +681,7 @@ static void lessonAdvance() {
     selectSquare(-1);
     if (lessonOver()) {
         coach = std::string(LESSONS[lessonIdx].puzzle ? "Решено! " : "Пройдено! ") + LESSONS[lessonIdx].outro;
-        prof.done |= 1 << lessonIdx;
+        prof.done |= 1LL << lessonIdx;
         saveProfile();
     }
     rebuild();
@@ -730,6 +741,10 @@ static void tapSquare(int s) {
             if (mine && s != selSq) selectSquare(s);
             else selectSquare(-1);
             return;
+        }
+        if (cand[0].promo && scr == UiScreen::Lesson) { // в уроке всегда ферзь
+            for (auto& c : cand)
+                if (c.promo == ch::QUEEN) { lessonTry(c); return; }
         }
         if (cand[0].promo) {
             promoFrom = selSq;
@@ -912,7 +927,7 @@ static void activate(int id) {
         focus = f;
         return;
     }
-    if (id >= B_CAT0 && id < B_CAT0 + 3) { learnCat = id - B_CAT0; rebuild(); return; }
+    if (id >= B_CAT0 && id < B_CAT0 + 4) { learnCat = id - B_CAT0; rebuild(); return; }
     if (id >= B_LESSON0 && id < B_LESSON0 + NLESSONS) { startLesson(id - B_LESSON0); return; }
     switch (id) {
         case B_REVIEW: startReview(); break;
@@ -1646,11 +1661,38 @@ static void drawStepan() { // живёт справа от заголовка; �
 }
 
 // ---------------------------------------------------------------- отрисовка
+// собственные фоны атмосферных тем
+static void drawScenery() {
+    float t = SDL_GetTicks() / 1000.0f;
+    if (themeIdx == 5) { // каменная кладка и падающие листья
+        for (int y = 0; y < SH; y += 48)
+            for (int x = (y / 48 % 2) * -48; x < SW; x += 96) fillRR(x + 2, y + 2, 92, 44, 6, {140, 90, 160, (Uint8)(14 + (x * 7 + y) % 17)});
+        for (int i = 0; i < 24; i++)
+            fillRR((i * 173 + (int)(std::sin(t + i) * 30)) % SW, (int)(t * (18 + i % 5 * 6) + i * 97) % SH, 11, 7, 3, {226, 110, 80, 150});
+    } else if (themeIdx == 6) { // водопад и светлячки
+        fillRect(1225, 0, 55, SH, {70, 160, 220, 60});
+        fillRect(0, 0, 30, SH, {70, 160, 220, 45});
+        for (int i = 0; i < 40; i++) fillRect(i % 3 ? 1228 + i * 13 % 48 : 4 + i * 7 % 22, (int)(t * 260 + i * 61) % SH, 2, 26, {190, 240, 255, 110});
+        for (int i = 0; i < 45; i++)
+            fillCircle((i * 211) % SW, (i * 137) % SH + (int)(std::sin(t * 0.8f + i) * 14), 2 + i % 2, {110, 235, 240, (Uint8)(90 + 80 * std::sin(t * 1.5f + i))});
+    } else if (themeIdx == 7) { // ели и снег
+        for (int i = 0; i < 17; i++) {
+            int x = i * 82, h = 90 + i * 37 % 80;
+            for (int k = 0; k < h; k += 2) {
+                int half = 4 + (k % (h / 3 + 1)) / 2 + k / 8;
+                fillRect(x - half, SH - h + k, half * 2, 2, {15, 45, 55, 190});
+            }
+        }
+        for (int i = 0; i < 80; i++)
+            fillCircle((i * 191 + (int)(std::sin(t + i) * 18) + SW) % SW, (int)(t * (25 + i % 4 * 12) + i * 83) % SH, 1 + i % 3, {255, 255, 255, 150});
+    }
+}
 static void renderFrame() {
     const UiTheme& t = TH();
     setc(t.bg);
     SDL_RenderClear(ren);
     for (int y = 0; y < SH; y += 8) fillRect(0, y, SW, 8, {0, 0, 0, (Uint8)(y * 60 / SH)}); // мягкий градиент
+    drawScenery();
     switch (scr) {
         case UiScreen::Main: drawMain(); drawStepan(); break;
         case UiScreen::FriendTime: drawFriendTime(); break;
@@ -1669,6 +1711,7 @@ static void renderFrame() {
 }
 
 // ---------------------------------------------------------------- анимации и музыка
+static void playSound(int k);
 static void track() {
     Uint32 now = SDL_GetTicks();
     static UiScreen last = UiScreen::Main;
@@ -1676,6 +1719,12 @@ static void track() {
     size_t n = game.moves().size();
     if (n != seenMoves) {
         animAt = n == seenMoves + 1 ? now : 0;
+        if (n == seenMoves + 1) {
+            const ch::Move& m = game.moves().back();
+            const ch::Position& p = game.positions()[n - 1];
+            bool take = p.sq[m.to] || (std::abs(p.sq[m.from]) == ch::PAWN && (m.from & 7) != (m.to & 7));
+            playSound(game.over() ? 3 : game.current().inCheck() ? 2 : take ? 1 : 0);
+        }
         seenMoves = n;
     }
     if (!game.over()) { overAt = 0; pendingResult = false; }
@@ -1689,17 +1738,73 @@ static void track() {
 }
 static SDL_AudioDeviceID audio = 0;
 static Uint8* music = nullptr;
-static Uint32 musicLen = 0;
+static Uint32 musicLen = 0, musicPos = 0;
+static bool musicPlay = false;
+static std::vector<Sint16> sfx[4], *voice = nullptr; // ход, взятие, шах, конец (моно)
+static size_t voicePos = 0;
+static void synth() {
+    const int ms[4] = {90, 140, 260, 800};
+    for (int k = 0; k < 4; k++) {
+        int n = 32 * ms[k];
+        unsigned seed = 7;
+        for (int i = 0; i < n; i++) {
+            float t = i / 32000.0f, v = 0;
+            seed = seed * 1103515245 + 12345;
+            float noise = ((seed >> 16) % 2000) / 1000.0f - 1;
+            if (k == 0) v = (std::sin(t * 6.283f * 190) + noise * 0.5f) * std::exp(-t * 60);
+            if (k == 1) v = (std::sin(t * 6.283f * 130) + noise) * std::exp(-t * 35);
+            if (k == 2) v = std::sin(t * 6.283f * (t < 0.11f ? 660 : 880)) * std::exp(-std::fmod(t, 0.11f) * 14);
+            if (k == 3) v = (std::sin(t * 6.283f * 392) + std::sin(t * 6.283f * 494) + std::sin(t * 6.283f * 587)) / 3 * std::exp(-t * 3.5f);
+            sfx[k].push_back((Sint16)(std::max(-1.0f, std::min(1.0f, v * 0.7f)) * 16000));
+        }
+    }
+}
+static void mix(void*, Uint8* out, int len) {
+    Sint16* o = (Sint16*)out;
+    for (int i = 0; i < len / 4; i++) {
+        int l = 0, r = 0;
+        if (musicPlay && musicLen >= 4) {
+            const Sint16* m = (const Sint16*)(music + musicPos);
+            l = m[0];
+            r = m[1];
+            musicPos += 4;
+            if (musicPos + 4 > musicLen) musicPos = 0;
+        }
+        if (voice && voicePos < voice->size()) {
+            int v = (*voice)[voicePos++];
+            l += v;
+            r += v;
+        }
+        o[i * 2] = (Sint16)std::max(-32768, std::min(32767, l));
+        o[i * 2 + 1] = (Sint16)std::max(-32768, std::min(32767, r));
+    }
+}
+static void playSound(int k) {
+    if (!audio) return;
+    SDL_LockAudioDevice(audio);
+    voice = &sfx[k];
+    voicePos = 0;
+    SDL_UnlockAudioDevice(audio);
+}
 static void loadMusic() {
+    synth();
     SDL_AudioSpec spec;
-    if (SDL_LoadWAV((assetDir + "music.wav").c_str(), &spec, &music, &musicLen))
-        audio = SDL_OpenAudioDevice(nullptr, 0, &spec, nullptr, 0);
+    if (!SDL_LoadWAV((assetDir + "music.wav").c_str(), &spec, &music, &musicLen)) musicLen = 0;
+    SDL_AudioSpec want;
+    SDL_zero(want);
+    want.freq = 32000;
+    want.format = AUDIO_S16SYS;
+    want.channels = 2;
+    want.samples = 1024;
+    want.callback = mix;
+    audio = SDL_OpenAudioDevice(nullptr, 0, &want, nullptr, 0);
+    if (audio) SDL_PauseAudioDevice(audio, 0);
 }
 static void updateMusic() {
     if (!audio) return;
-    bool want = musicOn && scr != UiScreen::Game && scr != UiScreen::Lesson && scr != UiScreen::Editor && scr != UiScreen::Review;
-    if (want && SDL_GetQueuedAudioSize(audio) < musicLen) SDL_QueueAudio(audio, music, musicLen); // по кругу
-    SDL_PauseAudioDevice(audio, want ? 0 : 1);
+    SDL_LockAudioDevice(audio);
+    musicPlay = musicOn && scr != UiScreen::Game && scr != UiScreen::Lesson && scr != UiScreen::Editor && scr != UiScreen::Review;
+    SDL_UnlockAudioDevice(audio);
 }
 
 // ---------------------------------------------------------------- часы
