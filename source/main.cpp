@@ -46,13 +46,13 @@ static const UiTheme THEMES[] = {
     {"Закат", {36, 24, 34, 255}, {52, 36, 50, 255}, {74, 52, 70, 255}, {250, 235, 235, 255}, {178, 148, 163, 255},
      {255, 140, 105, 255}, {250, 222, 200, 255}, {196, 120, 120, 255}, {255, 252, 248, 255}, {60, 25, 35, 255},
      {52, 28, 40, 255}, {240, 200, 190, 255}},
-    {"Древние камни", {30, 18, 38, 255}, {50, 32, 60, 255}, {72, 48, 84, 255}, {240, 230, 245, 255}, {175, 150, 190, 255},
+    {"Руины", {30, 18, 38, 255}, {50, 32, 60, 255}, {72, 48, 84, 255}, {240, 230, 245, 255}, {175, 150, 190, 255},
      {226, 110, 80, 255}, {206, 180, 205, 255}, {128, 86, 140, 255}, {255, 250, 252, 255}, {45, 20, 55, 255},
      {40, 22, 48, 255}, {220, 195, 225, 255}},
-    {"Светящийся грот", {6, 14, 34, 255}, {14, 28, 56, 255}, {24, 46, 82, 255}, {220, 245, 255, 255}, {120, 165, 195, 255},
+    {"Водопадье", {6, 14, 34, 255}, {14, 28, 56, 255}, {24, 46, 82, 255}, {220, 245, 255, 255}, {120, 165, 195, 255},
      {70, 220, 230, 255}, {150, 205, 220, 255}, {40, 90, 140, 255}, {245, 254, 255, 255}, {8, 30, 55, 255},
      {10, 22, 46, 255}, {150, 220, 235, 255}},
-    {"Снежный лес", {28, 40, 58, 255}, {44, 60, 82, 255}, {62, 82, 108, 255}, {245, 250, 255, 255}, {170, 190, 210, 255},
+    {"Сноудин", {28, 40, 58, 255}, {44, 60, 82, 255}, {62, 82, 108, 255}, {245, 250, 255, 255}, {170, 190, 210, 255},
      {235, 90, 90, 255}, {232, 240, 248, 255}, {122, 150, 182, 255}, {255, 255, 255, 255}, {30, 45, 70, 255},
      {34, 48, 72, 255}, {210, 225, 240, 255}},
 };
@@ -61,6 +61,9 @@ static int themeIdx = 0;
 static bool autoFlip = false;
 static int pieceSet = 1;
 static bool musicOn = true;
+static int track_ = 0;
+static const char* const TRACKS[3] = {"UWA!! so temperate", "Fallen down", "Snowy"};
+static const char* const TRACK_FILES[3] = {"music.wav", "music2.wav", "music3.wav"};
 static const char* const SETS[4] = {"Классические", "Модерн", "Геометрия", "Жетоны"};
 static const UiTheme& TH() { return THEMES[themeIdx]; }
 
@@ -305,7 +308,7 @@ static void saveSettings() {
 #endif
     FILE* f = fopen(settingsPath().c_str(), "w");
     if (!f) return;
-    fprintf(f, "theme=%d\nautoflip=%d\nset=%d\nmusic=%d\n", themeIdx, autoFlip ? 1 : 0, pieceSet, musicOn ? 1 : 0);
+    fprintf(f, "theme=%d\nautoflip=%d\nset=%d\nmusic=%d\ntrack=%d\n", themeIdx, autoFlip ? 1 : 0, pieceSet, musicOn ? 1 : 0, track_);
     fclose(f);
 }
 static void loadSettings() {
@@ -318,6 +321,7 @@ static void loadSettings() {
         if (sscanf(line, "autoflip=%d", &v) == 1) autoFlip = v != 0;
         if (sscanf(line, "set=%d", &v) == 1 && v >= 0 && v < 4) pieceSet = v;
         if (sscanf(line, "music=%d", &v) == 1) musicOn = v != 0;
+        if (sscanf(line, "track=%d", &v) == 1 && v >= 0 && v < 3) track_ = v;
     }
     fclose(f);
 }
@@ -534,7 +538,7 @@ static void rebuild() {
                 addBtn(650, 150 + i * 80, 430, 68, SETS[i], B_SET0 + i);
                 btns.back().selected = (i == pieceSet);
             }
-            addBtn(650, 470, 430, 68, std::string("Музыка в меню: ") + (musicOn ? "вкл" : "выкл"), B_MUSIC);
+            addBtn(650, 470, 430, 68, std::string("Музыка: ") + (musicOn ? TRACKS[track_] : "выкл"), B_MUSIC);
             addBtn(360, 648, 560, 54, "Назад", B_THEME_BACK);
             focus = themeIdx;
             break;
@@ -893,6 +897,7 @@ static void reviewStep() { // одна позиция за кадр, чтобы 
     bests.push_back(best);
     if (evals.size() == full.positions().size()) finishReview();
 }
+static void loadTrack();
 static void activate(int id) {
     if (id >= B_BRUSH0 && id <= B_BRUSH0 + 12) {
         int i = id - B_BRUSH0;
@@ -959,7 +964,9 @@ static void activate(int id) {
         case B_LESSONS: gotoScreen(UiScreen::Learn); break;
         case B_CATBACK: learnCat = -1; rebuild(); break;
         case B_MUSIC: {
-            musicOn = !musicOn;
+            if (!musicOn) { musicOn = true; track_ = 0; loadTrack(); }
+            else if (track_ < 2) { track_++; loadTrack(); }
+            else musicOn = false;
             saveSettings();
             int f = focus;
             rebuild();
@@ -1786,10 +1793,22 @@ static void playSound(int k) {
     voicePos = 0;
     SDL_UnlockAudioDevice(audio);
 }
+static void loadTrack() {
+    Uint8* data = nullptr;
+    Uint32 len = 0;
+    SDL_AudioSpec spec;
+    if (!SDL_LoadWAV((assetDir + TRACK_FILES[track_]).c_str(), &spec, &data, &len)) len = 0;
+    if (audio) SDL_LockAudioDevice(audio);
+    Uint8* old = music;
+    music = data;
+    musicLen = len;
+    musicPos = 0;
+    if (audio) SDL_UnlockAudioDevice(audio);
+    if (old) SDL_FreeWAV(old);
+}
 static void loadMusic() {
     synth();
-    SDL_AudioSpec spec;
-    if (!SDL_LoadWAV((assetDir + "music.wav").c_str(), &spec, &music, &musicLen)) musicLen = 0;
+    loadTrack();
     SDL_AudioSpec want;
     SDL_zero(want);
     want.freq = 32000;
