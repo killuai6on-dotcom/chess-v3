@@ -323,7 +323,7 @@ struct UiBtn {
     bool selected = false;
 };
 
-enum class UiScreen { Main, FriendTime, Themes, Game, BotSetup, Learn, Profile, Lesson };
+enum class UiScreen { Main, FriendTime, Themes, Game, BotSetup, Learn, Profile, Lesson, Editor };
 enum UiDlg { D_NONE = 0, D_RESIGN, D_DRAW, D_MENU, D_RESULT, D_PROMO };
 
 enum BtnId {
@@ -332,7 +332,7 @@ enum BtnId {
     B_THEME0 = 200, B_THEME_BACK = 299,
     B_UNDO = 300, B_FLIP, B_DRAWOFFER, B_RESIGN, B_AUTOFLIP, B_TOMENU,
     B_YES = 400, B_NO, B_REMATCH, B_VIEW,
-    B_SET0 = 600, B_MUSIC = 610, B_CAT0 = 620, B_CATBACK = 630, B_COLOR = 640, B_TIME, B_START,
+    B_SET0 = 600, B_MUSIC = 610, B_CAT0 = 620, B_CATBACK = 630, B_EDITOR = 650, B_BRUSH0 = 660, B_CLEAR = 680, B_INIT, B_TURN, B_PLAYF, B_PLAYB, B_SIDE, B_PRACTICE, B_COLOR = 640, B_TIME, B_START,
     B_LESSON0 = 700, B_HINT = 800, B_RESTART, B_NEXT, B_LESSONS,
     B_PROMO0 = 500 // +тип фигуры
 };
@@ -394,6 +394,10 @@ static size_t seenMoves = 0;
 static bool pendingResult = false, dragging = false;
 static std::vector<std::string> lineMoves, lineTexts;
 static std::string coach;
+static ch::Position startPos = ch::Position::start(), edit = ch::Position::start();
+static int forcedSide = -1, brush = 1, editSide = 0; // brush: 0 - ластик
+static bool panelMode = false;
+static std::string editMsg;
 static bool hint = false;
 static Uint32 replyAt = 0;
 
@@ -441,7 +445,7 @@ static void addBtn(int x, int y, int w, int h, const std::string& label, int id,
 }
 
 static bool canUndo() {
-    if (vsBot && (game.moves().size() < (humanWhite ? 1u : 2u) || (game.over() && note.size()))) return false;
+    if (vsBot && (game.moves().size() < (game.positions()[0].whiteToMove == humanWhite ? 1u : 2u) || (game.over() && note.size()))) return false;
     return !game.moves().empty() && (!game.over() || game.reason() == ch::Reason::Checkmate);
 }
 
@@ -469,14 +473,30 @@ static void rebuild() {
     }
     switch (scr) {
         case UiScreen::Main:
-            addBtn(80, 180, 560, 68, "Игра с ботом", B_BOT, true, "5 уровней, на рейтинг");
-            addBtn(80, 260, 560, 68, "Игра с другом", B_FRIEND, true, "на одной консоли");
-            addBtn(80, 340, 560, 68, "Обучение", B_LEARN, true, "дебюты, гамбиты, тактика");
-            addBtn(80, 420, 560, 68, "Профиль и рейтинг", B_PROFILE);
-            addBtn(80, 500, 560, 68, "Оформление и звук", B_THEMES);
-            addBtn(80, 580, 560, 68, "Выход", B_EXIT);
-            focus = 1;
+            addBtn(60, 190, 320, 164, "Игра с ботом", B_BOT, true, "200 - 2500 Эло");
+            addBtn(400, 190, 320, 164, "С другом", B_FRIEND, true, "на одной консоли");
+            addBtn(60, 374, 320, 164, "Обучение", B_LEARN, true, "дебюты и тактика");
+            addBtn(400, 374, 320, 164, "Своя игра", B_EDITOR, true, "расставь фигуры");
+            addBtn(60, 558, 320, 100, "Профиль", B_PROFILE, true, "рейтинг " + std::to_string(prof.rating));
+            addBtn(400, 558, 320, 100, "Оформление", B_THEMES, true, "и звук");
             break;
+        case UiScreen::Editor: {
+            for (int i = 0; i <= 12; i++) {
+                int col = i == 12 ? 6 : i % 6, row = i == 12 ? 0 : i / 6;
+                addBtn(PX + col * 74, 80 + row * 74, 70, 70, i == 12 ? "✕" : "", B_BRUSH0 + i);
+                int code = i == 12 ? 0 : (i < 6 ? i + 1 : -(i - 5));
+                if (i < 12) btns.back().piece = code;
+                btns.back().selected = code == brush;
+            }
+            addBtn(PX, 250, 254, 52, "Очистить", B_CLEAR);
+            addBtn(PX + 266, 250, 254, 52, "Начальная", B_INIT);
+            addBtn(PX, 314, 254, 52, std::string("Ходят: ") + (edit.whiteToMove ? "белые" : "чёрные"), B_TURN);
+            addBtn(PX + 266, 314, 254, 52, std::string("Против бота за: ") + (editSide ? "чёрных" : "белых"), B_SIDE);
+            addBtn(PX, 440, PW, 58, "Играть вдвоём", B_PLAYF);
+            addBtn(PX, 510, PW, 58, "Играть с ботом", B_PLAYB);
+            addBtn(PX, 600, PW, 52, "В меню", B_BACK_MAIN);
+            break;
+        }
         case UiScreen::FriendTime:
             addBtn(360, 190, 560, 68, "Играть без часов", B_FREE);
             addBtn(360, 340, 560, 68, "Блиц 10 минут", B_T10);
@@ -523,12 +543,16 @@ static void rebuild() {
         case UiScreen::Profile:
             addBtn(360, 610, 560, 60, "Назад", B_BACK_MAIN);
             break;
-        case UiScreen::Lesson:
-            addBtn(PX, 470, 254, 56, "Подсказка", B_HINT);
-            addBtn(PX + 266, 470, 254, 56, "Сначала", B_RESTART);
-            addBtn(PX, 540, PW, 56, "Следующий урок", B_NEXT);
-            addBtn(PX, 610, PW, 56, "К списку уроков", B_LESSONS);
+        case UiScreen::Lesson: {
+            bool puz = LESSONS[lessonIdx].puzzle, done = lessonStep >= (int)lineMoves.size();
+            addBtn(PX, 490, 254, 56, "Подсказка", B_HINT, puz && !done);
+            addBtn(PX + 266, 490, 254, 56, "Сначала", B_RESTART);
+            addBtn(PX, 556, PW, 56, "Попробовать в игре с ботом", B_PRACTICE, done && !puz);
+            addBtn(PX, 622, 254, 56, "Следующий", B_NEXT);
+            addBtn(PX + 266, 622, 254, 56, "К списку", B_LESSONS);
+            if (done && !puz) focus = 2;
             break;
+        }
         case UiScreen::Game: {
             const int w = 254;
             addBtn(PX, 376, w, 46, "Ход назад", B_UNDO, canUndo());
@@ -550,15 +574,15 @@ static void gotoScreen(UiScreen s) {
 
 static void startGame(int seconds, bool withBot = false) {
     vsBot = withBot;
-    rated = withBot;
+    rated = withBot && forcedSide < 0;
     note.clear();
     botAt = 0;
     seenMoves = 0;
     animAt = 0;
     overAt = 0;
     pendingResult = false;
-    if (withBot) humanWhite = colorChoice == 0 || (colorChoice == 2 && (SDL_GetTicks() & 1));
-    game.reset();
+    if (withBot) humanWhite = forcedSide >= 0 ? forcedSide == 0 : colorChoice == 0 || (colorChoice == 2 && (SDL_GetTicks() & 1));
+    game.reset(startPos);
     timeSec = seconds;
     clk[0] = clk[1] = seconds;
     flipped = withBot && !humanWhite;
@@ -615,18 +639,28 @@ static void startLesson(int i) {
     selMoves.clear();
     dlg = D_NONE;
     cursorSq = flipped ? 52 : 12;
-    replyAt = L.white ? 0 : SDL_GetTicks() + 700;
+    replyAt = L.white ? 0 : SDL_GetTicks() + 4000;
     scr = UiScreen::Lesson;
     rebuild();
 }
 static bool lessonOver() { return lessonStep >= (int)lineMoves.size(); }
+static std::string describe(const std::string& m) { // "Конь g1 → f3"
+    const char* names[7] = {"", "Пешка", "Конь", "Слон", "Ладья", "Ферзь", "Король"};
+    const ch::Position& p = game.current();
+    int from = (m[1] - '1') * 8 + (m[0] - 'a'), to = (m[3] - '1') * 8 + (m[2] - 'a');
+    int t = std::abs(p.sq[from]);
+    if (t == ch::KING && std::abs((to & 7) - (from & 7)) == 2) return "Рокировка: король " + m.substr(0, 2) + " → " + m.substr(2, 2);
+    return std::string(names[t]) + " " + m.substr(0, 2) + " → " + m.substr(2, 2) + (p.sq[to] ? " (взятие)" : "");
+}
 static void lessonAdvance() {
     lessonStep++;
     selectSquare(-1);
-    if (!lessonOver()) return;
-    coach = LESSONS[lessonIdx].puzzle ? "Отлично! Задача решена." : "Отлично! Урок пройден.";
-    prof.done |= 1 << lessonIdx;
-    saveProfile();
+    if (lessonOver()) {
+        coach = std::string(LESSONS[lessonIdx].puzzle ? "Решено! " : "Пройдено! ") + LESSONS[lessonIdx].outro;
+        prof.done |= 1 << lessonIdx;
+        saveProfile();
+    }
+    rebuild();
 }
 static void lessonTry(const ch::Move& m) {
     std::string uci = ch::squareName(m.from) + ch::squareName(m.to);
@@ -635,22 +669,23 @@ static void lessonTry(const ch::Move& m) {
     n.legalMoves(r);
     bool mate = r.empty() && n.inCheck(); // любой мат засчитывается
     if (uci != lineMoves[lessonStep] && !mate) {
-        coach = "Не тот ход. Подумай ещё или нажми «Подсказка».";
+        coach = "Не тот ход. Попробуйте ещё раз.";
         selectSquare(-1);
         return;
     }
-    coach = lineTexts[lessonStep].empty() ? "Верно!" : lineTexts[lessonStep];
+    coach = "Верно! " + lineTexts[lessonStep];
     game.play(m);
     hint = false;
     if (mate) lessonStep = (int)lineMoves.size() - 1;
     lessonAdvance();
-    if (!lessonOver()) replyAt = SDL_GetTicks() + 700;
+    if (!lessonOver()) replyAt = SDL_GetTicks() + 1500;
 }
 static void lessonReply() {
     replyAt = 0;
     if (lessonOver()) return;
     for (auto& m : game.legal())
         if (ch::squareName(m.from) + ch::squareName(m.to) == lineMoves[lessonStep]) {
+            coach = "Соперник: " + describe(lineMoves[lessonStep]) + ". " + lineTexts[lessonStep];
             game.play(m);
             lessonAdvance();
             return;
@@ -698,7 +733,54 @@ static void tapSquare(int s) {
     }
 }
 
+static void showEdit() {
+    edit.castle = 0;
+    if (edit.sq[4] == ch::KING) edit.castle |= (edit.sq[7] == ch::ROOK ? 1 : 0) | (edit.sq[0] == ch::ROOK ? 2 : 0);
+    if (edit.sq[60] == -ch::KING) edit.castle |= (edit.sq[63] == -ch::ROOK ? 4 : 0) | (edit.sq[56] == -ch::ROOK ? 8 : 0);
+    edit.ep = -1;
+    game.reset(edit);
+    seenMoves = 0;
+    animAt = 0;
+}
+static void place(int s) {
+    if (s < 0) return;
+    editMsg.clear();
+    if (std::abs(brush) == ch::PAWN && (s < 8 || s >= 56)) { editMsg = "Пешку нельзя ставить на крайний ряд"; return; }
+    if (edit.sq[s] == brush) edit.sq[s] = 0;
+    else {
+        if (std::abs(brush) == ch::KING)
+            for (int i = 0; i < 64; i++) if (edit.sq[i] == brush) edit.sq[i] = 0; // король только один
+        edit.sq[s] = (int8_t)brush;
+    }
+    showEdit();
+}
+static void playEdit(bool withBot) {
+    int wk = -1, bk = -1;
+    for (int i = 0; i < 64; i++) {
+        if (edit.sq[i] == ch::KING) wk = i;
+        if (edit.sq[i] == -ch::KING) bk = i;
+    }
+    std::vector<ch::Move> v;
+    edit.legalMoves(v);
+    if (wk < 0 || bk < 0) editMsg = "Поставьте обоих королей";
+    else if (edit.attacked(edit.whiteToMove ? bk : wk, edit.whiteToMove)) editMsg = "Король уже под боем: измените позицию или очередь хода";
+    else if (v.empty() || edit.insufficientMaterial()) editMsg = "В этой позиции партия уже окончена";
+    else {
+        startPos = edit;
+        forcedSide = withBot ? editSide : -1;
+        startGame(0, withBot);
+    }
+}
+
 static void activate(int id) {
+    if (id >= B_BRUSH0 && id <= B_BRUSH0 + 12) {
+        int i = id - B_BRUSH0;
+        brush = i == 12 ? 0 : (i < 6 ? i + 1 : -(i - 5));
+        int f = focus;
+        rebuild();
+        focus = f;
+        return;
+    }
     if (id >= B_PROMO0 && id <= B_PROMO0 + 6) {
         ch::Move m = {(uint8_t)promoFrom, (uint8_t)promoTo, (int8_t)(id - B_PROMO0)};
         dlg = D_NONE;
@@ -727,6 +809,27 @@ static void activate(int id) {
     if (id >= B_CAT0 && id < B_CAT0 + 3) { learnCat = id - B_CAT0; rebuild(); return; }
     if (id >= B_LESSON0 && id < B_LESSON0 + NLESSONS) { startLesson(id - B_LESSON0); return; }
     switch (id) {
+        case B_EDITOR: showEdit(); editMsg.clear(); panelMode = false; gotoScreen(UiScreen::Editor); break;
+        case B_CLEAR: case B_INIT: case B_TURN: case B_SIDE: {
+            if (id == B_CLEAR) for (int i = 0; i < 64; i++) edit.sq[i] = 0;
+            if (id == B_INIT) edit = ch::Position::start();
+            if (id == B_TURN) edit.whiteToMove = !edit.whiteToMove;
+            if (id == B_SIDE) editSide ^= 1;
+            editMsg.clear();
+            showEdit();
+            int f = focus;
+            rebuild();
+            focus = f;
+            break;
+        }
+        case B_PLAYF: playEdit(false); break;
+        case B_PLAYB: playEdit(true); break;
+        case B_PRACTICE:
+            startPos = game.current();
+            forcedSide = LESSONS[lessonIdx].white ? 0 : 1;
+            startGame(0, true);
+            note = "Тренировка дебюта: без рейтинга";
+            break;
         case B_BOT: gotoScreen(UiScreen::BotSetup); break;
         case B_LEARN: learnCat = -1; gotoScreen(UiScreen::Learn); break;
         case B_LESSONS: gotoScreen(UiScreen::Learn); break;
@@ -748,7 +851,7 @@ static void activate(int id) {
             focus = f;
             break;
         }
-        case B_START: startGame(TIMES[timeChoice], true); break;
+        case B_START: startPos = ch::Position::start(); forcedSide = -1; startGame(TIMES[timeChoice], true); break;
         case B_HINT: hint = true; break;
         case B_RESTART: startLesson(lessonIdx); break;
         case B_NEXT: startLesson((lessonIdx + 1) % NLESSONS); break;
@@ -757,10 +860,10 @@ static void activate(int id) {
         case B_EXIT: running = false; break;
         case B_BACK_MAIN:
         case B_THEME_BACK: gotoScreen(UiScreen::Main); break;
-        case B_FREE: startGame(0); break;
-        case B_T10: startGame(600); break;
-        case B_T5: startGame(300); break;
-        case B_T1: startGame(60); break;
+        case B_FREE: startPos = ch::Position::start(); forcedSide = -1; startGame(0); break;
+        case B_T10: startPos = ch::Position::start(); forcedSide = -1; startGame(600); break;
+        case B_T5: startPos = ch::Position::start(); forcedSide = -1; startGame(300); break;
+        case B_T1: startPos = ch::Position::start(); forcedSide = -1; startGame(60); break;
         case B_UNDO:
             if (canUndo()) {
                 game.undo();
@@ -839,7 +942,8 @@ static void tapAt(int x, int y) {
             return;
         }
     }
-    if ((scr == UiScreen::Game || scr == UiScreen::Lesson) && dlg == D_NONE) tapSquare(pointToSq(x, y));
+    if (scr == UiScreen::Editor) place(pointToSq(x, y));
+    else if ((scr == UiScreen::Game || scr == UiScreen::Lesson) && dlg == D_NONE) tapSquare(pointToSq(x, y));
 }
 
 // ---------------------------------------------------------------- кнопки геймпада
@@ -866,6 +970,33 @@ static void padPress(int b) {
     padMode = true;
     bool boardMode = (scr == UiScreen::Game || scr == UiScreen::Lesson) && dlg == D_NONE;
     bool lesson = scr == UiScreen::Lesson;
+    if (scr == UiScreen::Main) {
+        if (b == P_LEFT) moveFocus(-1);
+        if (b == P_RIGHT) moveFocus(1);
+        if (b == P_UP) moveFocus(-2);
+        if (b == P_DOWN) moveFocus(2);
+        if (b != P_A) return;
+    }
+    if (scr == UiScreen::Editor) {
+        if (b == P_Y) panelMode = !panelMode;
+        else if (b == P_B) { if (panelMode) panelMode = false; else gotoScreen(UiScreen::Main); }
+        else if (b == P_L || b == P_R) {
+            int i = brush > 0 ? brush - 1 : brush < 0 ? 5 - brush : 12;
+            activate(B_BRUSH0 + (i + (b == P_R ? 1 : 12)) % 13);
+        } else if (panelMode) {
+            if (b == P_UP || b == P_LEFT) moveFocus(-1);
+            if (b == P_DOWN || b == P_RIGHT) moveFocus(1);
+            if (b == P_A) activate(btns[focus].id);
+        } else {
+            if (b == P_UP) moveCursor(0, -1);
+            if (b == P_DOWN) moveCursor(0, 1);
+            if (b == P_LEFT) moveCursor(-1, 0);
+            if (b == P_RIGHT) moveCursor(1, 0);
+            if (b == P_A) place(cursorSq);
+            if (b == P_X) { int keep = brush; brush = 0; place(cursorSq); brush = keep; }
+        }
+        return;
+    }
     if (scr == UiScreen::BotSetup) {
         int d = b == P_LEFT ? -50 : b == P_RIGHT ? 50 : b == P_L ? -200 : b == P_R ? 200 : 0;
         if (d) { setElo(prof.level + d); saveProfile(); return; }
@@ -877,7 +1008,8 @@ static void padPress(int b) {
         case P_LEFT: boardMode ? moveCursor(-1, 0) : (dlg != D_NONE ? moveFocus(-1) : void()); break;
         case P_RIGHT: boardMode ? moveCursor(1, 0) : (dlg != D_NONE ? moveFocus(1) : void()); break;
         case P_A:
-            if (boardMode) tapSquare(cursorSq);
+            if (lesson && lessonOver() && !LESSONS[lessonIdx].puzzle) activate(B_PRACTICE);
+            else if (boardMode) tapSquare(cursorSq);
             else if (focus >= 0 && focus < (int)btns.size() && btns[focus].enabled) activate(btns[focus].id);
             break;
         case P_B:
@@ -889,7 +1021,7 @@ static void padPress(int b) {
             else if (scr != UiScreen::Main) gotoScreen(UiScreen::Main);
             break;
         case P_Y: if (boardMode) flipped = !flipped; break;
-        case P_X: if (boardMode) activate(lesson ? B_HINT : B_UNDO); break;
+        case P_X: if (boardMode && (!lesson || LESSONS[lessonIdx].puzzle)) activate(lesson ? B_HINT : B_UNDO); break;
         case P_L: if (lesson) activate(B_RESTART); break;
         case P_R: if (lesson) activate(B_NEXT); break;
         case P_PLUS:
@@ -919,7 +1051,7 @@ static void drawButton(const UiBtn& b, bool focused) {
     RGBA tc = b.enabled ? t.text : withA(t.dim, 170);
     int cx = b.r.x + b.r.w / 2, cy = b.r.y + b.r.h / 2;
     if (b.piece) {
-        drawPiece(game.current().whiteToMove ? b.piece : -b.piece, cx, cy, 110);
+        drawPiece(scr == UiScreen::Editor ? b.piece : game.current().whiteToMove ? b.piece : -b.piece, cx, cy, scr == UiScreen::Editor ? 78 : 110);
         return;
     }
     int fs = b.r.h >= 60 ? 30 : 22;
@@ -1046,11 +1178,16 @@ static void drawBoard() {
         if (cap) ringCircle(r.x + SQ / 2, r.y + SQ / 2, 38, 6, {20, 20, 20, 90});
         else fillCircle(r.x + SQ / 2, r.y + SQ / 2, 13, {20, 20, 20, 80});
     }
-    if (scr == UiScreen::Lesson && hint && !replyAt && !lessonOver()) {
+    if (scr == UiScreen::Lesson && !replyAt && !lessonOver() && (hint || !LESSONS[lessonIdx].puzzle)) {
         const std::string& h = lineMoves[lessonStep];
-        for (int k = 0; k < 4; k += 2) {
-            SDL_Rect r = sqRect((h[k + 1] - '1') * 8 + (h[k] - 'a'));
-            frameRect(r.x + 4, r.y + 4, r.w - 8, r.h - 8, 6, {40, 170, 90, 255});
+        SDL_Rect a = sqRect((h[1] - '1') * 8 + (h[0] - 'a')), z = sqRect((h[3] - '1') * 8 + (h[2] - 'a'));
+        float x1 = a.x + 40, y1 = a.y + 40, x2 = z.x + 40, y2 = z.y + 40;
+        float len = std::hypot(x2 - x1, y2 - y1), ux = (x2 - x1) / len, uy = (y2 - y1) / len;
+        setc({45, 160, 85, 215});
+        for (float d = 14; d < len - 6; d += 1) { // древко, затем наконечник
+            float half = d < len - 34 ? 7 : (len - 6 - d) * 0.75f;
+            SDL_RenderDrawLine(ren, (int)(x1 + ux * d - uy * half), (int)(y1 + uy * d + ux * half),
+                               (int)(x1 + ux * d + uy * half), (int)(y1 + uy * d - ux * half));
         }
     }
     if (padMode && dlg == D_NONE && !game.over()) {
@@ -1062,7 +1199,8 @@ static void drawBoard() {
 static void drawMoveList() {
     const UiTheme& t = TH();
     fillRR(PX, 112, PW, 232, 14, t.panel);
-    const auto& sans = game.sans();
+    std::vector<std::string> sans = game.sans();
+    if (!sans.empty() && !game.positions()[0].whiteToMove) sans.insert(sans.begin(), "…");
     int rows = ((int)sans.size() + 1) / 2;
     int vis = 7;
     int first = std::max(0, rows - vis);
@@ -1147,19 +1285,46 @@ static void drawGame() {
     }
 }
 
+static void drawWrapped(const std::string& s, int size, RGBA c, int x, int y, int maxW);
 static void drawMain() {
     const UiTheme& t = TH();
-    drawText("ШАХМАТЫ", 64, t.text, 80, 80);
-    drawText("офлайн для Nintendo Switch", 22, t.dim, 84, 135);
-    for (size_t i = 0; i < btns.size(); i++) drawButton(btns[i], (int)i == focus);
-    // карточка тренера
-    fillRR(720, 120, 480, 520, 24, t.panel);
-    drawAvatar(960, 290, 220);
-    drawText("Тренер", 34, t.text, 960, 440, 1);
-    fillRR(760, 480, 400, 120, 16, t.panel2);
-    drawText("Научу тебя дебютам,", 22, t.text, 960, 520, 1);
-    drawText("гамбитам и тактике.", 22, t.text, 960, 552, 1);
-    drawText("Открывай «Обучение»!", 22, t.dim, 960, 584, 1);
+    // шахматный узор на фоне
+    for (int y = 0; y < 9; y++)
+        for (int x = 0; x < 16; x++)
+            if ((x + y) % 2) fillRect(x * 80, y * 80, 80, 80, withA(t.text, (Uint8)(x > 8 ? 10 : 5)));
+    drawText("♞", 96, t.accent, 60, 96);
+    drawText("ШАХМАТЫ", 70, t.text, 160, 88);
+    drawText("Думай на ход вперёд", 22, t.dim, 164, 143);
+    const char* icons[6] = {"♞", "♟♟", "♝", "♛", "♚", "◧"};
+    float age = (SDL_GetTicks() - fadeAt) / 1000.0f;
+    for (size_t i = 0; i < btns.size(); i++) {
+        float k = std::max(0.0f, std::min(1.0f, (age - i * 0.05f) / 0.3f));
+        int off = (int)((1 - k) * (1 - k) * 40); // плитки выезжают по очереди
+        SDL_Rect r = btns[i].r;
+        r.y += off;
+        bool f = padMode && (int)i == focus, big = r.h > 120;
+        fillRR(r.x, r.y + 6, r.w, r.h, 20, {0, 0, 0, 60});
+        if (f) fillRR(r.x - 4, r.y - 4, r.w + 8, r.h + 8, 23, t.accent);
+        fillRR(r.x, r.y, r.w, r.h, 20, t.panel);
+        fillRR(r.x + 20, r.y + r.h - 6, r.w - 40, 4, 2, withA(t.accent, 160));
+        drawText(icons[i], big ? 62 : 40, t.accent, r.x + 24, r.y + (big ? 52 : 46));
+        int tx = big ? r.x + 24 : r.x + 88;
+        drawText(btns[i].label, big ? 30 : 26, t.text, tx, r.y + (big ? 112 : 36));
+        drawText(btns[i].sub, 17, t.dim, tx, r.y + (big ? 142 : 68));
+    }
+    fillRR(750, 40, 470, 618, 28, t.panel);
+    fillRR(750, 40, 470, 150, 28, withA(t.accent, 45));
+    drawAvatar(985, 225, 230);
+    drawText("Тренер", 34, t.text, 985, 385, 1);
+    static const char* tips[4] = {"Сначала выведите коней и слонов, потом атакуйте.", "Сделайте рокировку пораньше: королю нужен дом.",
+                                  "Перед ходом спросите: что хочет соперник?", "Пешки в центре дают фигурам простор."};
+    fillRR(780, 425, 410, 130, 18, t.panel2);
+    drawWrapped(tips[(SDL_GetTicks() / 8000) % 4], 22, t.text, 804, 462, 362);
+    int solved = 0;
+    for (int i = 0; i < NLESSONS; i++) solved += (prof.done >> i) & 1;
+    drawText("Уроки: " + std::to_string(solved) + " из " + std::to_string(NLESSONS), 20, t.dim, 985, 590, 1);
+    fillRR(805, 615, 360, 8, 4, t.panel2);
+    if (solved) fillRR(805, 615, 360 * solved / NLESSONS, 8, 4, t.accent);
 }
 
 static void drawTitleScreen(const std::string& title, const std::string& sub) {
@@ -1232,13 +1397,31 @@ static void drawWrapped(const std::string& s, int size, RGBA c, int x, int y, in
 }
 static void drawLesson() {
     const UiTheme& t = TH();
+    const Lesson& L = LESSONS[lessonIdx];
     drawBoard();
-    fillRR(PX, 40, PW, 410, 18, t.panel);
-    drawText(LESSONS[lessonIdx].name, 30, t.accent, PX + PW / 2, 75, 1);
-    drawAvatar(PX + PW / 2, 180, 130);
-    fillRR(PX + 20, 270, PW - 40, 160, 14, t.panel2);
-    drawWrapped(coach, 24, t.text, PX + 40, 300, PW - 80);
-    for (size_t i = 0; i < btns.size(); i++) drawButton(btns[i], (int)i == focus);
+    drawText(L.name, 30, t.accent, PX + PW / 2, 60, 1);
+    fillRR(PX, 90, PW, 185, 16, t.panel);
+    drawAvatar(PX + 62, 150, 80);
+    drawText("Тренер", 18, t.dim, PX + 62, 212, 1);
+    drawWrapped(coach, 20, t.text, PX + 122, 116, PW - 140);
+    fillRR(PX, 288, PW, 188, 16, t.panel2);
+    std::string head = "Урок окончен", body = L.puzzle ? "Откройте следующую задачу." : "Нажмите «Попробовать в игре»: бот продолжит с этой позиции.";
+    if (!lessonOver()) {
+        bool mine = game.current().whiteToMove == L.white;
+        head = !mine ? "Ход соперника..." : L.puzzle && !hint ? "Ваш ход: найдите его сами" : "Ваш ход: " + describe(lineMoves[lessonStep]);
+        body = !mine ? "" : L.puzzle && !hint ? L.intro : !L.puzzle ? "Зачем: " + lineTexts[lessonStep] : "Сделайте ход по зелёной стрелке.";
+    }
+    drawText(head, 24, t.accent, PX + 20, 316);
+    if (!body.empty()) drawWrapped(body, 20, t.text, PX + 20, 352, PW - 40);
+    for (size_t i = 0; i < btns.size(); i++) drawButton(btns[i], lessonOver() && !L.puzzle && i == 2);
+}
+static void drawEditor() {
+    const UiTheme& t = TH();
+    drawBoard();
+    drawText("Своя игра", 30, t.accent, PX + PW / 2, 44, 1);
+    for (size_t i = 0; i < btns.size(); i++) drawButton(btns[i], panelMode && (int)i == focus);
+    drawText(editMsg.empty() ? "Выберите фигуру и нажмите на клетку" : editMsg, 18, editMsg.empty() ? t.dim : t.accent, PX + PW / 2, 400, 1);
+    drawText("Геймпад: Y - поле/панель, L и R - фигура, X - убрать", 16, t.dim, PX + PW / 2, 685, 1);
 }
 static void drawProfile() {
     const UiTheme& t = TH();
@@ -1269,6 +1452,7 @@ static void renderFrame() {
         case UiScreen::Themes: drawThemes(); break;
         case UiScreen::Game: drawGame(); break;
         case UiScreen::Lesson: drawLesson(); break;
+        case UiScreen::Editor: drawEditor(); break;
         case UiScreen::Profile: drawProfile(); break;
         case UiScreen::BotSetup: drawBotSetup(); break;
         case UiScreen::Learn: drawTitleScreen("Обучение", learnCat < 0 ? "Выберите раздел" : CATS[learnCat]); for (size_t i = 0; i < btns.size(); i++) drawButton(btns[i], (int)i == focus); break;
@@ -1307,7 +1491,7 @@ static void loadMusic() {
 }
 static void updateMusic() {
     if (!audio) return;
-    bool want = musicOn && scr != UiScreen::Game && scr != UiScreen::Lesson;
+    bool want = musicOn && scr != UiScreen::Game && scr != UiScreen::Lesson && scr != UiScreen::Editor;
     if (want && SDL_GetQueuedAudioSize(audio) < musicLen) SDL_QueueAudio(audio, music, musicLen); // по кругу
     SDL_PauseAudioDevice(audio, want ? 0 : 1);
 }
