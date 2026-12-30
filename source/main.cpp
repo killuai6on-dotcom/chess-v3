@@ -323,7 +323,7 @@ struct UiBtn {
     bool selected = false;
 };
 
-enum class UiScreen { Main, FriendTime, Themes, Game, BotSetup, Learn, Profile, Lesson, Editor };
+enum class UiScreen { Main, FriendTime, Themes, Game, BotSetup, Learn, Profile, Lesson, Editor, Review };
 enum UiDlg { D_NONE = 0, D_RESIGN, D_DRAW, D_MENU, D_RESULT, D_PROMO };
 
 enum BtnId {
@@ -332,7 +332,7 @@ enum BtnId {
     B_THEME0 = 200, B_THEME_BACK = 299,
     B_UNDO = 300, B_FLIP, B_DRAWOFFER, B_RESIGN, B_AUTOFLIP, B_TOMENU,
     B_YES = 400, B_NO, B_REMATCH, B_VIEW,
-    B_SET0 = 600, B_MUSIC = 610, B_CAT0 = 620, B_CATBACK = 630, B_EDITOR = 650, B_BRUSH0 = 660, B_CLEAR = 680, B_INIT, B_TURN, B_PLAYF, B_PLAYB, B_SIDE, B_PRACTICE, B_COLOR = 640, B_TIME, B_START,
+    B_SET0 = 600, B_MUSIC = 610, B_CAT0 = 620, B_CATBACK = 630, B_EDITOR = 650, B_BRUSH0 = 660, B_CLEAR = 680, B_INIT, B_TURN, B_PLAYF, B_PLAYB, B_SIDE, B_PRACTICE, B_REVIEW, B_PREV, B_STEP, B_COLOR = 640, B_TIME, B_START,
     B_LESSON0 = 700, B_HINT = 800, B_RESTART, B_NEXT, B_LESSONS,
     B_PROMO0 = 500 // +тип фигуры
 };
@@ -355,7 +355,7 @@ static int promoFrom = -1, promoTo = -1;
 static int cursorSq = 12;
 
 // ---------------------------------------------------------------- профиль, бот, уроки
-struct Profile { int rating = 800, best = 800, wins = 0, losses = 0, draws = 0, done = 0, level = 800; };
+struct Profile { int rating = 200, best = 200, wins = 0, losses = 0, draws = 0, done = 0, level = 800; };
 static Profile prof;
 static std::string profilePath() {
     std::string p = settingsPath();
@@ -365,15 +365,17 @@ static void saveProfile() {
     saveSettings(); // создаёт папку
     FILE* f = fopen(profilePath().c_str(), "w");
     if (!f) return;
-    fprintf(f, "%d %d %d %d %d %d %d\n", prof.rating, prof.best, prof.wins, prof.losses, prof.draws, prof.done, prof.level);
+    fprintf(f, "%d %d %d %d %d %d %d 2\n", prof.rating, prof.best, prof.wins, prof.losses, prof.draws, prof.done, prof.level);
     fclose(f);
 }
 static void loadProfile() {
     FILE* f = fopen(profilePath().c_str(), "r");
     if (!f) return;
     Profile p;
+    int ver = 0;
     if (fscanf(f, "%d %d %d %d %d %d %d", &p.rating, &p.best, &p.wins, &p.losses, &p.draws, &p.done, &p.level) == 7 &&
         p.level >= 0) {
+        if (fscanf(f, "%d", &ver) != 1) p.rating = p.best = 200; // старый профиль: рейтинг с 200
         prof = p;
         if (prof.level < bot::ELO_MIN || prof.level > bot::ELO_MAX) prof.level = 800;
     }
@@ -388,7 +390,7 @@ static Uint32 botAt = 0;
 
 static int lessonIdx = 0, lessonStep = 0, learnCat = -1;
 static const char* const CATS[3] = {"Дебюты", "Гамбиты", "Тактика"};
-static int catOf(int i) { return LESSONS[i].puzzle ? 2 : (i >= 4 ? 1 : 0); }
+static int catOf(int i) { return LESSONS[i].puzzle ? 2 : ((i >= 4 && i < 13) || (i >= 17 && i < 21) ? 1 : 0); }
 static Uint32 animAt = 0, overAt = 0, dlgAt = 0, fadeAt = 0;
 static size_t seenMoves = 0;
 static bool pendingResult = false, dragging = false;
@@ -397,6 +399,7 @@ static std::string coach;
 static ch::Position startPos = ch::Position::start(), edit = ch::Position::start();
 static int forcedSide = -1, brush = 1, editSide = 0; // brush: 0 - ластик
 static bool panelMode = false;
+static Uint32 pokeAt = 0;
 static std::string editMsg;
 static bool hint = false;
 static Uint32 replyAt = 0;
@@ -461,9 +464,10 @@ static void rebuild() {
                 btns.back().piece = types[i];
             }
         } else if (dlg == D_RESULT) {
-            addBtn(350, 405, 180, 64, "Реванш", B_REMATCH);
-            addBtn(550, 405, 180, 64, "Доска", B_VIEW);
-            addBtn(750, 405, 180, 64, "В меню", B_TOMENU);
+            addBtn(338, 405, 145, 64, "Разбор", B_REVIEW);
+            addBtn(491, 405, 145, 64, "Реванш", B_REMATCH);
+            addBtn(644, 405, 145, 64, "Доска", B_VIEW);
+            addBtn(797, 405, 145, 64, "В меню", B_TOMENU);
         } else {
             addBtn(bx + 60, by + 100, 200, 64, "Да", B_YES);
             addBtn(bx + 300, by + 100, 200, 64, "Нет", B_NO);
@@ -479,6 +483,12 @@ static void rebuild() {
             addBtn(400, 374, 320, 164, "Своя игра", B_EDITOR, true, "расставь фигуры");
             addBtn(60, 558, 320, 100, "Профиль", B_PROFILE, true, "рейтинг " + std::to_string(prof.rating));
             addBtn(400, 558, 320, 100, "Оформление", B_THEMES, true, "и звук");
+            break;
+        case UiScreen::Review:
+            addBtn(PX, 590, 254, 54, "◀ Назад", B_PREV);
+            addBtn(PX + 266, 590, 254, 54, "Вперёд ▶", B_STEP);
+            addBtn(PX, 652, PW, 50, "В меню", B_BACK_MAIN);
+            focus = 1;
             break;
         case UiScreen::Editor: {
             for (int i = 0; i <= 12; i++) {
@@ -536,7 +546,10 @@ static void rebuild() {
                 int n = 0;
                 for (int i = 0; i < NLESSONS; i++)
                     if (catOf(i) == learnCat)
-                        addBtn(360, 150 + 76 * n++, 560, 64, std::string(prof.done & (1 << i) ? "✓ " : "") + LESSONS[i].name, B_LESSON0 + i);
+                        {
+                        addBtn(n < 7 ? 80 : 660, 140 + 68 * (n % 7), 540, 58, std::string(prof.done & (1 << i) ? "✓ " : "") + LESSONS[i].name, B_LESSON0 + i);
+                        n++;
+                    }
                 addBtn(360, 630, 560, 60, "Назад", B_CATBACK);
             }
             break;
@@ -772,6 +785,99 @@ static void playEdit(bool withBot) {
     }
 }
 
+// ---------------------------------------------------------------- разбор партии
+struct MoveInfo { int kind; ch::Move best; std::string san, bestSan; };
+static const char* const KIND[10] = {"Блестящий", "Лучший", "Отличный", "Хороший", "Теория", "Вынужденный", "Неточность", "Упущение", "Ошибка", "Зевок"};
+static const char* const MARK[10] = {"!!", "★", "!", "✓", "≡", "→", "?!", "✕", "?", "??"};
+static const RGBA KCOL[10] = {{27, 172, 166, 255}, {129, 182, 76, 255}, {92, 139, 176, 255}, {150, 175, 139, 255}, {168, 136, 101, 255},
+                              {120, 120, 130, 255}, {240, 193, 92, 255}, {238, 107, 85, 255}, {230, 145, 44, 255}, {202, 52, 49, 255}};
+static ch::Game full;
+static std::vector<int> evals;
+static std::vector<ch::Move> bests;
+static std::vector<MoveInfo> info;
+static int ply = 0, cnt[2][10];
+static float accuracy[2];
+
+static float winProb(int cp) { return 1.0f / (1.0f + std::exp(-std::max(-3000, std::min(3000, cp)) / 250.0f)); }
+static void showPly(int p) {
+    p = std::max(0, std::min((int)full.moves().size(), p));
+    game = full;
+    while ((int)game.moves().size() > p) game.undo();
+    if (p != ply + 1) seenMoves = game.moves().size(); // анимация только вперёд
+    ply = p;
+}
+static void startReview() {
+    full = game;
+    evals.clear();
+    bests.clear();
+    info.clear();
+    dlg = D_NONE;
+    pendingResult = false;
+    ply = -5;
+    flipped = vsBot && !humanWhite;
+    showPly(0);
+    scr = UiScreen::Review;
+    rebuild();
+}
+static bool inBook(size_t n) { // совпадают ли первые n ходов с каким-то уроком
+    if (full.positions()[0].fen() != ch::Position::start().fen()) return false;
+    std::string played;
+    for (size_t i = 0; i < n; i++) played += ch::squareName(full.moves()[i].from) + ch::squareName(full.moves()[i].to);
+    for (int l = 0; l < NLESSONS; l++) {
+        if (LESSONS[l].fen) continue;
+        std::string line;
+        for (const char* c = LESSONS[l].line; *c; c++)
+            if (c == LESSONS[l].line || c[-1] == '|') line.append(c, 4);
+        if (line.compare(0, played.size(), played) == 0) return true;
+    }
+    return false;
+}
+static void finishReview() {
+    std::memset(cnt, 0, sizeof cnt);
+    float sum[2] = {0, 0};
+    int num[2] = {0, 0};
+    for (size_t i = 0; i < full.moves().size(); i++) {
+        const ch::Position& p = full.positions()[i];
+        const ch::Position& q = full.positions()[i + 1];
+        ch::Move m = full.moves()[i], b = bests[i];
+        float before = winProb(evals[i]), after = winProb(-evals[i + 1]);
+        float drop = m == b ? 0 : std::max(0.0f, before - after);
+        std::vector<ch::Move> legal, reply;
+        p.legalMoves(legal);
+        q.legalMoves(reply);
+        // жертва: фигуру можно забрать с выгодой для соперника
+        const int val[7] = {0, 1, 3, 3, 5, 9, 0};
+        int moved = val[std::abs(p.sq[m.from])], got = val[std::abs(p.sq[m.to])];
+        bool defended = q.attacked(m.to, p.whiteToMove), sacrifice = false;
+        for (auto& r : reply)
+            if (r.to == m.to && moved >= 3 && moved - got >= 2 && (!defended || val[std::abs(q.sq[r.from])] < moved)) sacrifice = true;
+        int k;
+        if (legal.size() == 1) k = 5;
+        else if (i < 16 && inBook(i + 1)) k = 4;
+        else if (sacrifice && drop < 0.02f && after > 0.45f && before < 0.95f) k = 0;
+        else if (drop < 0.01f) k = 1;
+        else if (drop < 0.02f) k = 2;
+        else if (drop < 0.05f) k = 3;
+        else if (i && info[i - 1].kind >= 8 && drop >= 0.1f && after > 0.4f) k = 7;
+        else if (drop < 0.10f) k = 6;
+        else if (drop < 0.20f) k = 8;
+        else k = 9;
+        info.push_back({k, b, full.sans()[i], p.san(b)});
+        int side = p.whiteToMove ? 0 : 1;
+        cnt[side][k]++;
+        sum[side] += std::max(0.0f, std::min(100.0f, 103.17f * std::exp(-4.354f * drop) - 3.17f));
+        num[side]++;
+    }
+    for (int c = 0; c < 2; c++) accuracy[c] = num[c] ? sum[c] / num[c] : 0;
+}
+static void reviewStep() { // одна позиция за кадр, чтобы экран не зависал
+    if (scr != UiScreen::Review || evals.size() >= full.positions().size()) return;
+    ch::Move best;
+    int v = bot::analyse(full.positions()[evals.size()], 200, best);
+    evals.push_back(v);
+    bests.push_back(best);
+    if (evals.size() == full.positions().size()) finishReview();
+}
 static void activate(int id) {
     if (id >= B_BRUSH0 && id <= B_BRUSH0 + 12) {
         int i = id - B_BRUSH0;
@@ -809,6 +915,9 @@ static void activate(int id) {
     if (id >= B_CAT0 && id < B_CAT0 + 3) { learnCat = id - B_CAT0; rebuild(); return; }
     if (id >= B_LESSON0 && id < B_LESSON0 + NLESSONS) { startLesson(id - B_LESSON0); return; }
     switch (id) {
+        case B_REVIEW: startReview(); break;
+        case B_PREV: showPly(ply - 1); break;
+        case B_STEP: showPly(ply + 1); break;
         case B_EDITOR: showEdit(); editMsg.clear(); panelMode = false; gotoScreen(UiScreen::Editor); break;
         case B_CLEAR: case B_INIT: case B_TURN: case B_SIDE: {
             if (id == B_CLEAR) for (int i = 0; i < 64; i++) edit.sq[i] = 0;
@@ -930,6 +1039,7 @@ static void release() {
 }
 static void tapAt(int x, int y) {
     padMode = false;
+    if (scr == UiScreen::Main && x >= 470 && x <= 720 && y >= 30 && y <= 185) { pokeAt = SDL_GetTicks(); return; }
     if (scr == UiScreen::BotSetup && x >= 330 && x <= 950 && y >= 245 && y <= 325) {
         dragging = true;
         dragSlider(x);
@@ -976,6 +1086,12 @@ static void padPress(int b) {
         if (b == P_UP) moveFocus(-2);
         if (b == P_DOWN) moveFocus(2);
         if (b != P_A) return;
+    }
+    if (scr == UiScreen::Review) {
+        if (b == P_LEFT) showPly(ply - 1);
+        if (b == P_RIGHT || b == P_A) showPly(ply + 1);
+        if (b == P_B) gotoScreen(UiScreen::Main);
+        return;
     }
     if (scr == UiScreen::Editor) {
         if (b == P_Y) panelMode = !panelMode;
@@ -1441,18 +1557,108 @@ static void drawProfile() {
     for (size_t i = 0; i < btns.size(); i++) drawButton(btns[i], (int)i == focus);
 }
 
+static void drawReview() {
+    const UiTheme& t = TH();
+    drawBoard();
+    drawText("Разбор партии", 30, t.accent, PX + PW / 2, 40, 1);
+    if (info.size() < full.moves().size()) {
+        int w = (int)(440 * evals.size() / full.positions().size());
+        drawText("Тренер изучает ходы...", 24, t.text, PX + PW / 2, 260, 1);
+        fillRR(PX + 40, 300, 440, 14, 7, t.panel2);
+        fillRR(PX + 40, 300, std::max(14, w), 14, 7, t.accent);
+    } else {
+        char buf[96];
+        snprintf(buf, sizeof buf, "Точность: белые %.1f%%   чёрные %.1f%%", accuracy[0], accuracy[1]);
+        drawText(buf, 22, t.text, PX + PW / 2, 80, 1);
+        fillRR(PX, 105, PW, 90, 14, t.panel);
+        if (ply > 0) {
+            const MoveInfo& m = info[ply - 1];
+            drawText(std::to_string((ply + 1) / 2) + (ply % 2 ? ". " : "... ") + m.san + " - " + KIND[m.kind], 26, KCOL[m.kind], PX + 20, 132);
+            if (m.kind == 1 || m.kind == 0 || m.kind == 5) drawText("Сильнее хода нет", 19, t.dim, PX + 20, 170);
+            else drawText("Лучше было: " + m.bestSan + " (" + ch::squareName(m.best.from) + " → " + ch::squareName(m.best.to) + ")", 19, t.dim, PX + 20, 170);
+            SDL_Rect r = sqRect(full.moves()[ply - 1].to);
+            fillCircle(r.x + SQ - 12, r.y + 12, 19, {255, 255, 255, 255});
+            fillCircle(r.x + SQ - 12, r.y + 12, 17, KCOL[m.kind]);
+            drawText(MARK[m.kind], 18, {255, 255, 255, 255}, r.x + SQ - 12, r.y + 12, 1);
+        } else drawText("Листайте ходы стрелками", 22, t.dim, PX + 20, 150);
+        drawText("Белые", 18, t.dim, PX + 90, 212, 1);
+        drawText("Чёрные", 18, t.dim, PX + PW - 90, 212, 1);
+        for (int k = 0; k < 10; k++) {
+            int y = 242 + k * 34;
+            drawText(std::to_string(cnt[0][k]), 22, KCOL[k], PX + 90, y, 1);
+            drawText(KIND[k], 20, t.text, PX + PW / 2, y, 1);
+            drawText(std::to_string(cnt[1][k]), 22, KCOL[k], PX + PW - 90, y, 1);
+        }
+    }
+    for (size_t i = 0; i < btns.size(); i++) drawButton(btns[i], padMode && (int)i == focus);
+}
+
+// ---------------------------------------------------------------- Степан (вырезан из фото)
+static SDL_Texture* stepanTex = nullptr;
+static const int STW = 145, STH = 200;
+static void loadStepan() {
+    std::vector<Uint8> raw(STW * STH * 4);
+    FILE* f = fopen((assetDir + "stepan.bin").c_str(), "rb");
+    if (!f) return;
+    size_t got = fread(raw.data(), 1, raw.size(), f);
+    fclose(f);
+    SDL_Surface* sf = got == raw.size() ? SDL_CreateRGBSurfaceWithFormat(0, STW, STH, 32, SDL_PIXELFORMAT_ABGR8888) : nullptr;
+    if (!sf) return;
+    for (int y = 0; y < STH; y++) std::memcpy((Uint8*)sf->pixels + y * sf->pitch, &raw[y * STW * 4], STW * 4);
+    stepanTex = SDL_CreateTextureFromSurface(ren, sf);
+    SDL_SetTextureBlendMode(stepanTex, SDL_BLENDMODE_BLEND);
+    SDL_FreeSurface(sf);
+}
+static void drawStepan() { // живёт справа от заголовка; каждые 7 секунд новое занятие
+    if (!stepanTex) return;
+    const UiTheme& t = TH();
+    Uint32 now = SDL_GetTicks();
+    int act = (now / 7000) % 5; // 0 сидит, 1 гуляет, 2 играет, 3 спит, 4 выглядывает
+    float s = (now % 7000) / 7000.0f, w = now / 1000.0f;
+    int h = 140, wd = h * STW / STH, x = 560, y = 40;
+    double angle = 0;
+    if (act == 0) { h += (int)(std::sin(w * 2.5f) * 3); y = 180 - h; }
+    if (act == 1) {
+        x = 560 + (int)(std::sin(s * 6.283f) * 90);
+        y -= (int)(std::fabs(std::sin(w * 7)) * 9);
+        angle = std::sin(w * 7) * 7;
+    }
+    if (act == 3) { angle = -90; y = 70; }
+    if (act == 4) { angle = std::sin(s * 6.283f * 2) * 16; x = 600; }
+    if (now - pokeAt < 600) y -= (int)(std::sin((now - pokeAt) / 600.0f * 3.14159f) * 35);
+    fillRR(x + 8, 176, wd - 16, 10, 5, {0, 0, 0, 70});
+    SDL_Rect d = {x, y, wd, h};
+    SDL_RenderCopyEx(ren, stepanTex, nullptr, &d, angle, nullptr, SDL_FLIP_NONE);
+    if (act == 2) { // белая портативная приставка в руках
+        int cx = x + wd / 2, cy = y + h * 62 / 100 + (int)(std::sin(w * 9) * 1.5f);
+        fillRR(cx - 46, cy - 18, 92, 38, 14, {238, 238, 240, 255});
+        fillRect(cx - 27, cy - 13, 54, 28, {20, 22, 30, 255});
+        fillRect(cx - 18 + (int)(std::sin(w * 3) * 14) + 14, cy - 3, 6, 6, t.accent);
+        fillCircle(cx - 37, cy - 6, 5, {60, 60, 66, 255});
+        fillCircle(cx + 37, cy + 7, 5, {60, 60, 66, 255});
+        for (int k = 0; k < 2; k++) fillCircle(cx + 34 + k * 7, cy - 7 + k * 4, 2, {60, 60, 66, 255});
+    }
+    if (act == 3)
+        for (int k = 0; k < 3; k++) {
+            float p = std::fmod(w * 0.5f + k / 3.0f, 1.0f);
+            drawText("z", 16 + (int)(p * 14), withA(t.text, (Uint8)(255 * (1 - p))), x + wd + (int)(p * 30), 110 - (int)(p * 60), 1);
+        }
+}
+
+// ---------------------------------------------------------------- отрисовка
 static void renderFrame() {
     const UiTheme& t = TH();
     setc(t.bg);
     SDL_RenderClear(ren);
     for (int y = 0; y < SH; y += 8) fillRect(0, y, SW, 8, {0, 0, 0, (Uint8)(y * 60 / SH)}); // мягкий градиент
     switch (scr) {
-        case UiScreen::Main: drawMain(); break;
+        case UiScreen::Main: drawMain(); drawStepan(); break;
         case UiScreen::FriendTime: drawFriendTime(); break;
         case UiScreen::Themes: drawThemes(); break;
         case UiScreen::Game: drawGame(); break;
         case UiScreen::Lesson: drawLesson(); break;
         case UiScreen::Editor: drawEditor(); break;
+        case UiScreen::Review: drawReview(); break;
         case UiScreen::Profile: drawProfile(); break;
         case UiScreen::BotSetup: drawBotSetup(); break;
         case UiScreen::Learn: drawTitleScreen("Обучение", learnCat < 0 ? "Выберите раздел" : CATS[learnCat]); for (size_t i = 0; i < btns.size(); i++) drawButton(btns[i], (int)i == focus); break;
@@ -1491,7 +1697,7 @@ static void loadMusic() {
 }
 static void updateMusic() {
     if (!audio) return;
-    bool want = musicOn && scr != UiScreen::Game && scr != UiScreen::Lesson && scr != UiScreen::Editor;
+    bool want = musicOn && scr != UiScreen::Game && scr != UiScreen::Lesson && scr != UiScreen::Editor && scr != UiScreen::Review;
     if (want && SDL_GetQueuedAudioSize(audio) < musicLen) SDL_QueueAudio(audio, music, musicLen); // по кругу
     SDL_PauseAudioDevice(audio, want ? 0 : 1);
 }
@@ -1580,6 +1786,7 @@ int main(int argc, char** argv) {
     buildPieces();
     loadAvatar();
     loadMusic();
+    loadStepan();
     rebuild();
 
 #ifndef __SWITCH__
@@ -1625,6 +1832,7 @@ int main(int argc, char** argv) {
         Uint32 now = SDL_GetTicks();
         tickClock((now - last) / 1000.0);
         last = now;
+        reviewStep();
         track();
         updateMusic();
         renderFrame();

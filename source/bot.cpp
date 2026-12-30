@@ -113,4 +113,32 @@ Move think(const Position& p, int elo, int maxMs) {
     }
     return best;
 }
+int analyse(const Position& p, int maxMs, Move& best) {
+    std::vector<Move> v;
+    p.legalMoves(v);
+    best = Move();
+    if (v.empty()) return p.inCheck() ? -MATE : 0;
+    if (p.insufficientMaterial()) return 0;
+    sortMoves(p, v);
+    deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(maxMs);
+    stopped = false;
+    int score = evaluate(p);
+    best = v[0];
+    for (int d = 1; d <= 4 && !stopped; d++) {
+        int alpha = -2 * MATE;
+        Move cur = v[0];
+        for (auto& m : v) {
+            int sc = -search(p.apply(m), d - 1, -2 * MATE, -alpha, 1);
+            if (stopped) break;
+            if (sc > alpha) { alpha = sc; cur = m; }
+        }
+        if (!stopped) {
+            best = cur;
+            score = alpha;
+            auto it = std::find(v.begin(), v.end(), best);
+            std::rotate(v.begin(), it, it + 1);
+        }
+    }
+    return score;
+}
 }
